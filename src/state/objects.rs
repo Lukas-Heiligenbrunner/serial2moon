@@ -248,6 +248,16 @@ impl PrinterState {
         self.sd_file_size = 0;
     }
 
+    /// Apply Klipper's `SET_PRINT_STATS_INFO`; `None` means the parameter was not given. As in
+    /// Klipper, a total of 0 clears both values, the current layer is capped at the total, and
+    /// it is ignored until a total is known.
+    pub fn set_print_stats_info(&mut self, total: Option<u64>, current: Option<u64>) {
+        self.total_layer = total.or(self.total_layer).filter(|t| *t > 0);
+        self.current_layer = self
+            .total_layer
+            .map(|t| current.or(self.current_layer).unwrap_or(0).min(t));
+    }
+
     /// Set the print's durations from its wall-clock `total` and `paused` seconds the way
     /// Klipper's print_stats does: `print_duration` excludes pauses and everything before
     /// the first extrusion (heating, homing) — what slicer estimates and Mainsail's ETA assume.
@@ -583,6 +593,23 @@ mod tests {
         assert_eq!(sd["file_size"], 0);
         // The status line (active steel sheet / M117) is not part of the print.
         assert_eq!(st["display_status"]["message"], "Active sheet: Smooth1");
+    }
+
+    #[test]
+    fn print_stats_info_follows_klipper() {
+        let mut s = state();
+        let mut set = |total, current| {
+            s.set_print_stats_info(total, current);
+            (s.total_layer, s.current_layer)
+        };
+        assert_eq!(set(None, Some(3)), (None, None), "no total known yet");
+        assert_eq!(set(Some(10), None), (Some(10), Some(0)));
+        assert_eq!(set(None, Some(4)), (Some(10), Some(4)));
+        assert_eq!(set(None, None), (Some(10), Some(4)), "nothing given");
+        assert_eq!(set(None, Some(99)), (Some(10), Some(10)), "capped");
+        assert_eq!(set(Some(20), None), (Some(20), Some(10)), "new total");
+        assert_eq!(set(Some(5), Some(2)), (Some(5), Some(2)));
+        assert_eq!(set(Some(0), Some(2)), (None, None), "0 clears");
     }
 
     #[test]

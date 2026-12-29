@@ -287,3 +287,56 @@ async fn pause_on_generic_marlin_parks_from_the_host() {
     // The park's retract and the unpark's unretract cancel out.
     assert_all_extruded(rig.extruded().await);
 }
+
+#[tokio::test]
+async fn layer_info_in_the_print_file_reaches_the_state_but_not_the_printer() {
+    let mut rig = rig("layers", 0, &[]).await;
+    let info = |s: &PrinterState| (s.current_layer, s.total_layer);
+    rig.print(
+        "SET_PRINT_STATS_INFO TOTAL_LAYER=12\n\
+         set_print_stats_info current_layer=7 ; layer change\n",
+    )
+    .await;
+    rig.wait_for("print to complete", |s| {
+        s.print_state == PrintState::Complete
+    })
+    .await;
+    assert_eq!(info(&rig.app.state.snapshot()), (Some(7), Some(12)));
+    let console = rig.console_lines();
+    assert!(
+        !console.iter().any(|l| l.contains("Unknown command")),
+        "sent to the printer: {console:?}"
+    );
+    assert_all_extruded(rig.extruded().await);
+
+    // The next print has no layer info: nothing may be left over from this one.
+    rig.print("").await;
+    rig.wait_for("layer info to clear", |s| info(s) == (None, None))
+        .await;
+    rig.wait_for("print to complete", |s| {
+        s.print_state == PrintState::Complete
+    })
+    .await;
+    assert_eq!(info(&rig.app.state.snapshot()), (None, None));
+}
+
+#[tokio::test]
+async fn layer_info_from_the_console_is_applied() {
+    let rig = rig("layers-console", 0, &[]).await;
+    crate::gcode::execute(
+        &rig.app,
+        "SET_PRINT_STATS_INFO TOTAL_LAYER=12 CURRENT_LAYER=3\n\
+         SET_PRINT_STATS_INFO CURRENT_LAYER=oops",
+    )
+    .await
+    .unwrap();
+    rig.wait_for("layer info", |s| {
+        (s.current_layer, s.total_layer) == (Some(3), Some(12))
+    })
+    .await;
+    let status = rig.app.state.snapshot().full_status();
+    assert_eq!(
+        status["print_stats"]["info"],
+        serde_json::json!({ "total_layer": 12, "current_layer": 3 })
+    );
+}

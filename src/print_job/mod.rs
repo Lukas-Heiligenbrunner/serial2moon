@@ -15,6 +15,7 @@ use tracing::{info, warn};
 
 use crate::app::App;
 use crate::config::TransportKind;
+use crate::gcode::translate::apply_print_stats_info;
 use crate::state::{PrintState, StateHandle};
 
 /// Don't bother sleeping for paces shorter than this (avoids thousands of sub-ms sleeps
@@ -429,7 +430,8 @@ async fn stream_file(
 
         pos += raw.len() as u64 + 1; // include newline for byte progress
         let line = strip_comment(&raw);
-        if !line.is_empty() {
+        // Layer info is for us, not for the printer.
+        if !line.is_empty() && !apply_print_stats_info(&app.state, line) {
             app.serial.send_low(line.to_string()).await?;
         }
 

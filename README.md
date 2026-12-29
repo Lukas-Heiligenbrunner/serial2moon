@@ -26,6 +26,7 @@ Tested end-to-end on an **Original Prusa i3 MK3S** with real Moonraker + Mainsai
 - **Filament change and runout**: `M600` in the G-code and a runout detected by the
   printer's sensor show as *paused* while you swap filament on the LCD; lines the printer
   discards on runout (or crash recovery) are re-sent, so nothing is skipped.
+- **Layer count**, when the slicer writes Klipper's `SET_PRINT_STATS_INFO` into the G-code.
 - File upload, print queue, and the console — driven straight from Mainsail.
 - Pause/resume/cancel from the **printer's own LCD** too.
 - **Steel sheets** (Prusa `M850`) auto-discovered and shown as selectable macro buttons.

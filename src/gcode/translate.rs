@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use tracing::{debug, info, warn};
 
 use crate::app::App;
-use crate::state::{KlippyState, PrinterState, sheet_macro_name};
+use crate::state::{KlippyState, PrinterState, StateHandle, sheet_macro_name};
 
 /// Run a (possibly multi-line) script to completion.
 pub async fn execute(app: &App, script: &str) -> Result<()> {
@@ -92,6 +92,11 @@ async fn execute_line(app: &App, line: &str) -> Result<()> {
             forward_fan(app, speed).await?;
         }
 
+        // ---- Layer info from the slicer (also intercepted in print files) ----
+        PRINT_STATS_INFO => {
+            apply_print_stats_info(&app.state, line);
+        }
+
         // ---- No-op Klipper features (ack only) ----
         w if NOOP_COMMANDS.contains(&w) => {
             debug!(command = w, "acked Klipper-only command as no-op");
@@ -109,6 +114,25 @@ async fn execute_line(app: &App, line: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+const PRINT_STATS_INFO: &str = "SET_PRINT_STATS_INFO";
+
+/// If `line` is Klipper's `SET_PRINT_STATS_INFO [TOTAL_LAYER=<n>] [CURRENT_LAYER=<n>]`, apply
+/// it to the state and return true. Slicers put it into the print file at every layer change,
+/// so the print job calls this too: Marlin doesn't know the command. A value that isn't a
+/// whole number is treated as not given.
+pub fn apply_print_stats_info(state: &StateHandle, line: &str) -> bool {
+    let is_command = line
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case(PRINT_STATS_INFO));
+    if is_command {
+        let layer = |key| param_str(line, key).and_then(|v| v.parse::<u64>().ok());
+        let (total, current) = (layer("TOTAL_LAYER"), layer("CURRENT_LAYER"));
+        state.update(move |s| s.set_print_stats_info(total, current));
+    }
+    is_command
 }
 
 /// Klipper macros/commands we accept but don't forward to a Marlin printer.
@@ -179,6 +203,10 @@ pub fn help_map(state: &PrinterState) -> Map<String, Value> {
         ("SET_HEATER_TEMPERATURE", "Sets a heater temperature"),
         ("TURN_OFF_HEATERS", "Turn off all heaters"),
         ("SET_FAN_SPEED", "Sets the speed of the part-cooling fan"),
+        (
+            PRINT_STATS_INFO,
+            "Pass slicer info like the current and total layer",
+        ),
         (
             "RESTART",
             "Re-initialize the printer over the existing serial link",
@@ -455,6 +483,7 @@ mod tests {
             "SDCARD_PRINT_FILE",
             "SDCARD_RESET_FILE",
             "HELP",
+            "SET_PRINT_STATS_INFO",
         ] {
             assert!(
                 m.get(cmd)
