@@ -450,6 +450,7 @@ fn handle(cmd: &str, sim: &mut Sim) -> String {
                 Some(_) => "ok\n".to_string(),
             }
         }
+        w if !w.starts_with(['G', 'M', 'T']) => format!("echo:Unknown command: \"{cmd}\"\nok\n"),
         _ => "ok\n".to_string(),
     }
 }
